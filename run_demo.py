@@ -21,6 +21,7 @@ if __name__=='__main__':
   parser.add_argument('--track_refine_iter', type=int, default=2)
   parser.add_argument('--debug', type=int, default=1)
   parser.add_argument('--debug_dir', type=str, default=f'{code_dir}/debug')
+  parser.add_argument('--headless', type=int, default=1)
   args = parser.parse_args()
 
   set_logging_format()
@@ -69,8 +70,9 @@ if __name__=='__main__':
       center_pose = pose@np.linalg.inv(to_origin)
       vis = draw_posed_3d_box(reader.K, img=color, ob_in_cam=center_pose, bbox=bbox)
       vis = draw_xyz_axis(color, ob_in_cam=center_pose, scale=0.1, K=reader.K, thickness=3, transparency=0, is_input_rgb=True)
-      cv2.imshow('1', vis[...,::-1])
-      cv2.waitKey(1)
+      if (not args.headless) and os.environ.get('DISPLAY'):
+        cv2.imshow('1', vis[...,::-1])
+        cv2.waitKey(1)
 
 
     if debug>=2:
