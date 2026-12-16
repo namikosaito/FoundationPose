@@ -19,6 +19,8 @@ dist/
 # *.jpg
 debug/
 weights/*
+weights_local/*
+!weights_local/README.md
 downloads/
 eggs/
 .eggs/

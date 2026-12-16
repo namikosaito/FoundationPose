@@ -1507,6 +1507,19 @@ def main() -> int:
     ap.add_argument("--depth_dir", type=str, default="", help="Optional; if omitted, use RGB-only pseudo-depth fallback")
     ap.add_argument("--camera_info_json", type=str, required=True)
     ap.add_argument("--meshes_dir", type=str, required=True, help="Directory containing <object_name>.obj files")
+    ap.add_argument(
+        "--objects",
+        nargs="+",
+        choices=_OBJECTS,
+        default=_OBJECTS,
+        help="Objects to register and track (default: all configured objects)",
+    )
+    ap.add_argument(
+        "--block_workspace_roi",
+        type=str,
+        default="0.0,0.10,0.72,1.0",
+        help="Normalized block-mask ROI as x0,y0,x1,y1 (default matches the legacy cam_left view)",
+    )
     ap.add_argument("--out_csv", type=str, required=True)
     ap.add_argument("--debug_dir", type=str, default="")
     ap.add_argument("--depth_scale", type=float, default=0.001, help="Convert uint16 depth to meters (default: mm->m)")
@@ -1597,6 +1610,19 @@ def main() -> int:
         help="Gamma used when --rgb_mask_preprocess includes 'gamma' (ignored for 'auto').",
     )
     args = ap.parse_args()
+    selected_objects = tuple(dict.fromkeys(args.objects))
+    try:
+        roi_values = tuple(float(part.strip()) for part in str(args.block_workspace_roi).split(","))
+    except ValueError as exc:
+        raise SystemExit("--block_workspace_roi must be x0,y0,x1,y1 with values in [0,1]") from exc
+    if (
+        len(roi_values) != 4
+        or any(value < 0.0 or value > 1.0 for value in roi_values)
+        or roi_values[0] >= roi_values[2]
+        or roi_values[1] >= roi_values[3]
+    ):
+        raise SystemExit("--block_workspace_roi must be valid normalized bounds x0,y0,x1,y1")
+    block_workspace_roi = (roi_values[0], roi_values[1], roi_values[2], roi_values[3])
 
     rgb_dir = Path(args.rgb_dir).resolve()
     depth_dir = Path(args.depth_dir).resolve() if str(args.depth_dir).strip() else None
@@ -1636,7 +1662,7 @@ def main() -> int:
     to_origin_by_obj: Dict[str, np.ndarray] = {}
     bbox_by_obj: Dict[str, np.ndarray] = {}
 
-    for name in _OBJECTS:
+    for name in selected_objects:
         mesh_path = meshes_dir / f"{name}.obj"
         if not mesh_path.exists():
             raise FileNotFoundError(str(mesh_path))
@@ -1658,7 +1684,7 @@ def main() -> int:
         bbox_by_obj[name] = bbox
 
     # Register on init_idx using color (+ depth) masks, then track subsequent frames.
-    registered = {name: False for name in _OBJECTS}
+    registered = {name: False for name in selected_objects}
     last_pose: Dict[str, np.ndarray] = {}
 
     T_base_cam = None
@@ -1941,12 +1967,18 @@ def main() -> int:
 
             # Mutually-exclusive registration masks for red/blue/pink, built only at init.
             block_masks_init = (
-                _make_disjoint_block_masks(rgb_for_masks, depth, K, T_base_cam=T_base_cam)
-                if i == init_idx
+                _make_disjoint_block_masks(
+                    rgb_for_masks,
+                    depth,
+                    K,
+                    T_base_cam=T_base_cam,
+                    workspace_image_roi_xy=block_workspace_roi,
+                )
+                if i == init_idx and any("block" in name for name in selected_objects)
                 else None
             )
 
-            for name in _OBJECTS:
+            for name in selected_objects:
                 if i == init_idx:
                     m = _hsv_mask(rgb_for_masks, name)
                     if "button" in name:
@@ -2031,7 +2063,7 @@ def main() -> int:
             # immediately as before.
             pending_rows: List[List[object]] = []
 
-            for name in _OBJECTS:
+            for name in selected_objects:
                 est = estimators[name]
                 valid = True
                 pose = None

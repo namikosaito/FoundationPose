@@ -97,9 +97,21 @@ class PoseRefinePredictor:
     self.run_name = "2023-10-28-18-33-37"
     model_name = 'model_best.pth'
     code_dir = os.path.dirname(os.path.realpath(__file__))
-    ckpt_dir = f'{code_dir}/../../weights/{self.run_name}/{model_name}'
+    legacy_weights_dir = os.path.abspath(f'{code_dir}/../../weights')
+    local_weights_dir = os.path.abspath(f'{code_dir}/../../weights_local')
+    weights_dir = os.environ.get('FOUNDATIONPOSE_WEIGHTS_DIR')
+    if not weights_dir:
+      weights_dir = legacy_weights_dir if os.path.isdir(legacy_weights_dir) else local_weights_dir
+    model_dir = os.path.join(weights_dir, self.run_name)
+    ckpt_dir = os.path.join(model_dir, model_name)
+    config_path = os.path.join(model_dir, 'config.yml')
+    if not os.path.isfile(ckpt_dir) or not os.path.isfile(config_path):
+      raise FileNotFoundError(
+        f"Missing FoundationPose refiner files under {model_dir}; see "
+        f"{os.path.abspath(os.path.join(code_dir, '../../weights_local/README.md'))}"
+      )
 
-    self.cfg = OmegaConf.load(f'{code_dir}/../../weights/{self.run_name}/config.yml')
+    self.cfg = OmegaConf.load(config_path)
 
     self.cfg['ckpt_dir'] = ckpt_dir
     self.cfg['enable_amp'] = True
